@@ -1,0 +1,58 @@
+services:
+  nats-server:
+    image: nats:latest
+    ports:   
+      - "${NATS_MONITOR_PORT}:8222"
+  client-gateway:
+    build: ./client-gateway
+    ports:
+      - "${GATEWAY_PORT}:${GATEWAY_PORT}"
+    volumes:
+      - ./client-gateway/src:/usr/src/app/src
+    command: npm run start:dev
+    environment:
+      - PORT=${GATEWAY_PORT}
+      - NATS_SERVERS=${NATS_SERVERS}
+  products-ms:
+    build: ./products-ms
+    ports:
+      - "${PRODUCTS_PORT}:${PRODUCTS_PORT}"
+    volumes:
+      - ./products-ms/src:/usr/src/app/src
+    command: npm run start:dev
+    environment:
+      - PORT=${PRODUCTS_PORT}
+      - NATS_SERVERS=${NATS_SERVERS}
+      - DATABASE_URL=${PRODUCTS_DATABASE_URL}
+
+  orders-ms:
+    depends_on:
+      orders-db:
+        condition: service_healthy
+    build: ./orders-ms
+    volumes:
+      - ./orders-ms/src:/usr/src/app/src
+    command: npm run start:dev
+    environment:
+      - DATABASE_URL=postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@orders-db:${POSTGRES_PORT}/${POSTGRES_DB}?schema=public
+      - NATS_SERVERS=${NATS_SERVERS}
+      - PORT=${ORDERS_PORT}
+
+  orders-db:
+      container_name: orders-db
+      image: postgres:16.2
+      restart: always
+      healthcheck:
+        test: ["CMD-SHELL", "pg_isready -U postgres -d ordersdb"]
+        interval: 5s
+        timeout: 5s
+        retries: 10
+        start_period: 5s
+      volumes:
+        - ./orders-ms/postgres:/var/lib/postgresql/data
+      ports:
+        - "${POSTGRES_PORT}:5432"
+      environment:
+        - POSTGRES_USER=${POSTGRES_USER}
+        - POSTGRES_PASSWORD=${POSTGRES_PASSWORD}
+        - POSTGRES_DB=${POSTGRES_DB}
